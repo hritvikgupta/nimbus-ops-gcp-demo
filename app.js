@@ -3,9 +3,14 @@
 const http = require('http');
 
 // Compute summary stats for a job's payload.
-// BUG: this assumes every job carries a `payload`. Jobs enqueued without one
-// (see processNextJob) hit `job.payload.values` and throw a TypeError.
+// FIX: guard against jobs that arrive without a payload (every 3rd job
+// in the simulated queue has no payload field). Return null so the
+// caller can handle the missing-payload case gracefully instead of
+// throwing a TypeError.
 function computeStats(job) {
+  if (!job.payload || !Array.isArray(job.payload.values)) {
+    return null;
+  }
   const values = job.payload.values;
   const total = values.reduce((a, b) => a + b, 0);
   return { id: job.id, count: values.length, total, avg: total / values.length };
@@ -18,7 +23,11 @@ function processNextJob() {
   const job = seq % 3 === 0 ? { id: seq } : { id: seq, payload: { values: [1, 2, 3, seq] } };
   try {
     const stats = computeStats(job);
-    console.log(`[worker] job ${job.id} ok -> ${JSON.stringify(stats)}`);
+    if (stats === null) {
+      console.warn(`[worker] job ${job.id} SKIPPED: missing or invalid payload`);
+    } else {
+      console.log(`[worker] job ${job.id} ok -> ${JSON.stringify(stats)}`);
+    }
   } catch (err) {
     console.error(`[worker] job ${job.id} FAILED: ${err.stack}`);
   }
